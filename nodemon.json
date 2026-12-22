@@ -1,16 +1,6 @@
 {
   "watch": ["src"],
   "ext": "js,json",
-  "ignore": [
-    "node_modules/**",
-    "uploads/**",
-    "logs/**",
-    "migrations/**",
-    "scripts/**",
-    ".git/**",
-    "*.log",
-    "*.md"
-  ],
-  "delay": 2000,
-  "legacyWatch": true
+  "ignore": ["node_modules/**", ".git/**", "*.log", "*.md"],
+  "delay": 2000
 }

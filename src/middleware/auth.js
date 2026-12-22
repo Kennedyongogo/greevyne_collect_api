@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken");
 const { User } = require("../models");
 const config = require("../config/config");
 
-const VALID_ROLES = ["admin", "customer", "driver"];
+const VALID_ROLES = ["admin", "enumerator"];
 
 async function loadUser(userId) {
   return User.findByPk(userId, {
@@ -22,7 +22,7 @@ exports.authenticateUser = async (req, res, next) => {
     if (decoded.type !== "user") return res.status(401).json({ success: false, message: "Invalid token type" });
 
     const user = await loadUser(decoded.id);
-    if (!user || !user.is_active || user.account_status !== "active") {
+    if (!user) {
       return res.status(401).json({ success: false, message: "Invalid or inactive account" });
     }
 
@@ -60,7 +60,7 @@ exports.optionalAuth = async (req, _res, next) => {
     const decoded = jwt.verify(token, config.jwtSecret);
     if (decoded.type === "user") {
       const user = await loadUser(decoded.id);
-      if (user && user.is_active) {
+      if (user) {
         req.userId = user.id;
         req.user = user;
         req.userType = "user";
