@@ -1,13 +1,27 @@
 const { sequelize } = require("../config/database");
 
 const User = require("./user")(sequelize);
+const Form = require("./form")(sequelize);
+const Submission = require("./submission")(sequelize);
 
 const models = {
   sequelize,
   User,
+  Form,
+  Submission,
 };
 
-const setupAssociations = () => {};
+let associationsReady = false;
+
+const setupAssociations = () => {
+  if (associationsReady) return;
+  associationsReady = true;
+
+  Form.belongsTo(User, { as: "creator", foreignKey: "created_by", constraints: false });
+  Form.hasMany(Submission, { as: "submissions", foreignKey: "form_id", onDelete: "CASCADE" });
+  Submission.belongsTo(Form, { as: "form", foreignKey: "form_id" });
+  Submission.belongsTo(User, { as: "submitter", foreignKey: "submitted_by", constraints: false });
+};
 
 const initializeModels = async () => {
   const shouldSync = String(process.env.DB_SYNC || "").toLowerCase() === "true";
@@ -19,6 +33,8 @@ const initializeModels = async () => {
   }
 
   await User.sync({ alter: shouldAlter });
+  await Form.sync({ alter: shouldAlter });
+  await Submission.sync({ alter: shouldAlter });
 };
 
 module.exports = {
