@@ -62,7 +62,7 @@ exports.getDashboard = async (req, res, next) => {
       form_id: r.form_id,
       form_title: r.form?.title || "Deleted form",
       enumerator: r.submitter?.name || "Unknown",
-      created_at: r.created_at,
+      created_at: r.get("created_at") ?? r.get("createdAt") ?? null,
     }));
 
     return res.json({ success: true, data });
