@@ -1,5 +1,5 @@
 const { Op, fn, col } = require("sequelize");
-const { Form, Submission, User } = require("../models");
+const { sequelize, Form, Submission, User, FormAssignment } = require("../models");
 const { validateSchema, listFields } = require("../lib/formSchema");
 
 const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/;
@@ -17,7 +17,7 @@ function questionCount(schema) {
   return listFields(schema || { sections: [] }).length;
 }
 
-function summarize(form, submissionCount = 0) {
+function summarize(form, submissionCount = 0, assignedCount) {
   const json = form.toJSON ? form.toJSON() : form;
   return {
     id: json.id,
@@ -33,8 +33,33 @@ function summarize(form, submissionCount = 0) {
     section_count: (json.schema?.sections || []).length,
     question_count: questionCount(json.schema),
     submission_count: submissionCount,
+    ...(assignedCount !== undefined ? { assigned_count: assignedCount } : {}),
   };
 }
+
+async function assignmentCounts(formIds) {
+  if (!formIds.length) return {};
+  const rows = await FormAssignment.findAll({
+    attributes: ["form_id", [fn("COUNT", col("id")), "count"]],
+    where: { form_id: formIds },
+    group: ["form_id"],
+    raw: true,
+  });
+  return Object.fromEntries(rows.map((r) => [r.form_id, Number(r.count)]));
+}
+
+async function assignedFormIds(userId) {
+  const rows = await FormAssignment.findAll({ attributes: ["form_id"], where: { user_id: userId }, raw: true });
+  return rows.map((r) => r.form_id);
+}
+
+/** Enumerators only see published forms assigned to them. */
+async function canEnumeratorUse(form, userId) {
+  if (!form || form.status !== "published") return false;
+  return Boolean(await FormAssignment.findOne({ where: { form_id: form.id, user_id: userId } }));
+}
+
+exports.canEnumeratorUse = canEnumeratorUse;
 
 async function submissionCounts(formIds) {
   if (!formIds.length) return {};
@@ -82,6 +107,7 @@ exports.listForms = async (req, res, next) => {
       }
     } else {
       where.status = "published";
+      where.id = await assignedFormIds(req.userId);
     }
 
     const forms = await Form.findAll({
@@ -89,8 +115,13 @@ exports.listForms = async (req, res, next) => {
       include: [{ model: User, as: "creator", attributes: ["id", "name"] }],
       order: [["updated_at", "DESC"]],
     });
-    const counts = await submissionCounts(forms.map((f) => f.id));
-    return res.json({ success: true, data: forms.map((f) => summarize(f, counts[f.id] || 0)) });
+    const ids = forms.map((f) => f.id);
+    const counts = await submissionCounts(ids);
+    const assigned = isAdmin(req) ? await assignmentCounts(ids) : null;
+    return res.json({
+      success: true,
+      data: forms.map((f) => summarize(f, counts[f.id] || 0, assigned ? assigned[f.id] || 0 : undefined)),
+    });
   } catch (error) {
     return next(error);
   }
@@ -101,11 +132,12 @@ exports.getForm = async (req, res, next) => {
     const form = await Form.findByPk(req.params.id, {
       include: [{ model: User, as: "creator", attributes: ["id", "name"] }],
     });
-    if (!form || (!isAdmin(req) && form.status !== "published")) {
+    if (!form || (!isAdmin(req) && !(await canEnumeratorUse(form, req.userId)))) {
       return res.status(404).json({ success: false, message: "Form not found" });
     }
     const counts = await submissionCounts([form.id]);
-    return res.json({ success: true, data: { ...summarize(form, counts[form.id] || 0), schema: form.schema } });
+    const assigned = isAdmin(req) ? (await assignmentCounts([form.id]))[form.id] || 0 : undefined;
+    return res.json({ success: true, data: { ...summarize(form, counts[form.id] || 0, assigned), schema: form.schema } });
   } catch (error) {
     return next(error);
   }
@@ -201,9 +233,70 @@ exports.deleteForm = async (req, res, next) => {
     const form = await Form.findByPk(req.params.id);
     if (!form) return res.status(404).json({ success: false, message: "Form not found" });
 
-    await Submission.destroy({ where: { form_id: form.id } });
-    await form.destroy();
+    await sequelize.transaction(async (transaction) => {
+      await Submission.destroy({ where: { form_id: form.id }, transaction });
+      await FormAssignment.destroy({ where: { form_id: form.id }, transaction });
+      await form.destroy({ transaction });
+    });
     return res.json({ success: true, message: "Form and its submissions deleted" });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const ENUMERATOR_ATTRIBUTES = ["id", "name", "email", "phone"];
+
+/** GET /api/forms/:id/assignments — every enumerator, with the ids currently assigned to this form. */
+exports.getAssignments = async (req, res, next) => {
+  try {
+    const form = await Form.findByPk(req.params.id, { attributes: ["id"] });
+    if (!form) return res.status(404).json({ success: false, message: "Form not found" });
+
+    const [enumerators, assignments] = await Promise.all([
+      User.findAll({ where: { role: "enumerator" }, attributes: ENUMERATOR_ATTRIBUTES, order: [["name", "ASC"]] }),
+      FormAssignment.findAll({ where: { form_id: form.id }, attributes: ["user_id"], raw: true }),
+    ]);
+    return res.json({
+      success: true,
+      data: { assigned_ids: assignments.map((a) => a.user_id), enumerators },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/** PUT /api/forms/:id/assignments { user_ids: [] } — replaces the enumerators assigned to this form. */
+exports.setAssignments = async (req, res, next) => {
+  try {
+    const form = await Form.findByPk(req.params.id, { attributes: ["id"] });
+    if (!form) return res.status(404).json({ success: false, message: "Form not found" });
+
+    if (!Array.isArray(req.body.user_ids)) return badRequest(res, "user_ids must be a list");
+    const wanted = [...new Set(req.body.user_ids.map(String))];
+    const users = wanted.length
+      ? await User.findAll({ where: { id: wanted, role: "enumerator" }, attributes: ["id"], raw: true })
+      : [];
+    if (users.length !== wanted.length) return badRequest(res, "Only existing enumerator accounts can be assigned");
+
+    await sequelize.transaction(async (transaction) => {
+      const stale = wanted.length ? { form_id: form.id, user_id: { [Op.notIn]: wanted } } : { form_id: form.id };
+      await FormAssignment.destroy({ where: stale, transaction });
+      const existing = await FormAssignment.findAll({ where: { form_id: form.id }, attributes: ["user_id"], raw: true, transaction });
+      const have = new Set(existing.map((a) => a.user_id));
+      const toAdd = wanted.filter((id) => !have.has(id));
+      if (toAdd.length) {
+        await FormAssignment.bulkCreate(
+          toAdd.map((user_id) => ({ form_id: form.id, user_id, assigned_by: req.userId })),
+          { transaction }
+        );
+      }
+    });
+
+    return res.json({
+      success: true,
+      message: wanted.length ? `Assigned to ${wanted.length} enumerator${wanted.length === 1 ? "" : "s"}` : "All enumerators unassigned",
+      data: { assigned_ids: wanted },
+    });
   } catch (error) {
     return next(error);
   }

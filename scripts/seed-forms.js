@@ -1,9 +1,9 @@
 /**
- * Creates the forms/submissions tables if they are missing and loads the CAF2014 questionnaire as a draft.
+ * Creates the forms/submissions/form_assignments tables if they are missing and loads the CAF2014 questionnaire as a draft.
  * Usage: npm run seed:forms   (safe to re-run; an existing CAF2014 form is left untouched)
  */
 require("dotenv").config();
-const { sequelize, Form, Submission, User, setupAssociations } = require("../src/models");
+const { sequelize, Form, Submission, FormAssignment, User, setupAssociations } = require("../src/models");
 const { validateSchema } = require("../src/lib/formSchema");
 const caf2014 = require("../src/seeds/caf2014");
 
@@ -11,6 +11,7 @@ async function main() {
   setupAssociations();
   await Form.sync();
   await Submission.sync();
+  await FormAssignment.sync();
 
   validateSchema(caf2014.schema);
 

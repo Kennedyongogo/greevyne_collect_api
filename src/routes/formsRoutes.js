@@ -8,6 +8,8 @@ const {
   setStatus,
   duplicateForm,
   deleteForm,
+  getAssignments,
+  setAssignments,
 } = require("../controllers/formsController");
 const {
   createSubmission,
@@ -31,7 +33,7 @@ for (const param of ["id", "submissionId"]) {
   });
 }
 
-// Enumerators: published forms, sending answers, and their own upload history.
+// Enumerators (mobile app): published forms assigned to them, sending answers, and their own upload history.
 router.get("/", listForms);
 router.get("/submissions/mine", mySubmissions);
 router.get("/:id", getForm);
@@ -43,6 +45,8 @@ router.put("/:id", requireAdmin, updateForm);
 router.patch("/:id/status", requireAdmin, setStatus);
 router.post("/:id/duplicate", requireAdmin, duplicateForm);
 router.delete("/:id", requireAdmin, deleteForm);
+router.get("/:id/assignments", requireAdmin, getAssignments);
+router.put("/:id/assignments", requireAdmin, setAssignments);
 
 router.get("/:id/submissions", requireAdmin, listSubmissions);
 router.get("/:id/export", requireAdmin, exportSubmissions);

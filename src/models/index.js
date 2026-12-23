@@ -3,12 +3,14 @@ const { sequelize } = require("../config/database");
 const User = require("./user")(sequelize);
 const Form = require("./form")(sequelize);
 const Submission = require("./submission")(sequelize);
+const FormAssignment = require("./formAssignment")(sequelize);
 
 const models = {
   sequelize,
   User,
   Form,
   Submission,
+  FormAssignment,
 };
 
 let associationsReady = false;
@@ -21,6 +23,11 @@ const setupAssociations = () => {
   Form.hasMany(Submission, { as: "submissions", foreignKey: "form_id", onDelete: "CASCADE" });
   Submission.belongsTo(Form, { as: "form", foreignKey: "form_id" });
   Submission.belongsTo(User, { as: "submitter", foreignKey: "submitted_by", constraints: false });
+
+  Form.hasMany(FormAssignment, { as: "assignments", foreignKey: "form_id", onDelete: "CASCADE" });
+  FormAssignment.belongsTo(Form, { as: "form", foreignKey: "form_id", onDelete: "CASCADE" });
+  FormAssignment.belongsTo(User, { as: "enumerator", foreignKey: "user_id", onDelete: "CASCADE" });
+  User.hasMany(FormAssignment, { as: "assignments", foreignKey: "user_id", onDelete: "CASCADE" });
 };
 
 const initializeModels = async () => {
@@ -35,6 +42,7 @@ const initializeModels = async () => {
   await User.sync({ alter: shouldAlter });
   await Form.sync({ alter: shouldAlter });
   await Submission.sync({ alter: shouldAlter });
+  await FormAssignment.sync({ alter: shouldAlter });
 };
 
 module.exports = {

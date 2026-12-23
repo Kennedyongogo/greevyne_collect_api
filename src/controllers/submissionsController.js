@@ -1,6 +1,7 @@
 const { Op } = require("sequelize");
 const { Form, Submission, User } = require("../models");
 const { cleanSubmissionData } = require("../lib/formSchema");
+const { canEnumeratorUse } = require("./formsController");
 const { toCsv, toJson, toGeoJson, toXlsx } = require("../services/exporters");
 
 const SUBMITTER = { model: User, as: "submitter", attributes: ["id", "name", "email"] };
@@ -44,6 +45,12 @@ exports.createSubmission = async (req, res, next) => {
     if (!form || form.status === "draft") return notFound(res, "Form");
     if (form.status === "closed") {
       return res.status(409).json({ success: false, message: "This form is closed to new submissions" });
+    }
+    if (req.user?.role !== "enumerator") {
+      return res.status(403).json({ success: false, message: "Data is collected by enumerators in the mobile app" });
+    }
+    if (!(await canEnumeratorUse(form, req.userId))) {
+      return res.status(403).json({ success: false, message: "You are not assigned to this form" });
     }
 
     const clientUuid = req.body.client_uuid ? String(req.body.client_uuid).slice(0, 64) : null;
