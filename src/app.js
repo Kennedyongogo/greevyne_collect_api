@@ -11,6 +11,8 @@ const uploadsRoutes = require("./routes/uploadsRoutes");
 const { UPLOAD_ROOT } = require("./services/photoStore");
 
 const app = express();
+// Behind the admin's nginx: lets export photo links use the public host and scheme.
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cors());
