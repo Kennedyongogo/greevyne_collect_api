@@ -80,6 +80,24 @@ test("invalid answers are reported", () => {
   assert.match(messages, /at most 14/);
 });
 
+test("point geometry keeps accuracy and capture time", () => {
+  const schema = {
+    sections: [{ id: "s1", title: "Plot", fields: [{ key: "plot_point", label: "Plot point", type: "gps", geometry: "point" }] }],
+  };
+  validateSchema(schema);
+
+  const { data, errors } = cleanSubmissionData(schema, {
+    plot_point: { lat: -1.2, lng: 36.8, accuracy: 4.5, captured_at: "2026-12-23T08:00:00Z" },
+  });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(data.plot_point, { lat: -1.2, lng: 36.8, accuracy: 4.5, captured_at: "2026-12-23T08:00:00.000Z" });
+
+  assert.throws(
+    () => validateSchema({ sections: [{ ...schema.sections[0], fields: [{ ...schema.sections[0].fields[0], geometry: "polygon" }] }] }),
+    /only point geometry/
+  );
+});
+
 test("export layout flattens yearly tables and GPS", () => {
   const form = { title: "CAF", schema: caf2014.schema };
   const { main, tables } = buildLayout(form);

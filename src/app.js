@@ -6,6 +6,7 @@ const { errorHandler } = require("./middleware/errorHandler");
 const authRoutes = require("./routes/authRoutes");
 const usersRoutes = require("./routes/usersRoutes");
 const formsRoutes = require("./routes/formsRoutes");
+const dashboardRoutes = require("./routes/dashboardRoutes");
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
@@ -20,6 +21,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/forms", formsRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 
 const appInitialized = (async () => {
   setupAssociations();

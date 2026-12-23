@@ -14,7 +14,7 @@ const TYPE_LABELS = {
   select_one: "Single choice",
   select_multiple: "Multiple choice",
   yes_no: "Yes / No",
-  gps: "GPS location",
+  gps: "Geometry (point)",
   table: "Table",
 };
 
@@ -74,6 +74,7 @@ function flatColumns(fields, { prefix = "", labelPrefix = "", section = "", pick
         ["lng", "longitude"],
         ["alt", "altitude"],
         ["accuracy", "accuracy"],
+        ["captured_at", "captured_at"],
       ]) {
         columns.push({ key: `${key}_${name}`, label: `${label} – ${name}`, section, get: (item) => read(item)?.[part] ?? null });
       }

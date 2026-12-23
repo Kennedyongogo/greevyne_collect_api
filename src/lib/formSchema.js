@@ -108,6 +108,9 @@ function checkField(field, where, knownKeys, { allowedTypes = FIELD_TYPES } = {}
   if (!String(field.label || "").trim()) throw new SchemaError(`${where}: question text is required`);
   if (!allowedTypes.includes(field.type)) throw new SchemaError(`${where}: type "${field.type}" is not allowed here`);
   if (["select_one", "select_multiple"].includes(field.type)) checkOptions(field, where);
+  if (field.type === "gps" && field.geometry != null && field.geometry !== "point") {
+    throw new SchemaError(`${where}: only point geometry is supported`);
+  }
   if (field.min != null && field.max != null && Number(field.min) > Number(field.max)) {
     throw new SchemaError(`${where}: minimum is greater than maximum`);
   }
@@ -270,6 +273,9 @@ function coerceValue(field, raw) {
       if (raw.alt != null && raw.alt !== "" && Number.isFinite(Number(raw.alt))) value.alt = Number(raw.alt);
       if (raw.accuracy != null && raw.accuracy !== "" && Number.isFinite(Number(raw.accuracy))) {
         value.accuracy = Number(raw.accuracy);
+      }
+      if (raw.captured_at && !Number.isNaN(new Date(raw.captured_at).getTime())) {
+        value.captured_at = new Date(raw.captured_at).toISOString();
       }
       return { value };
     }
