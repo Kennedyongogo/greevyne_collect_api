@@ -15,6 +15,7 @@ const TYPE_LABELS = {
   select_multiple: "Multiple choice",
   yes_no: "Yes / No",
   gps: "Geometry (point)",
+  image: "Photo(s)",
   table: "Table",
 };
 
@@ -61,12 +62,24 @@ function cellValue(field, value, useLabels) {
 }
 
 /** Columns for a flat, one-row-per-item layout of `fields`, reading answers via `pick(item)`. */
-function flatColumns(fields, { prefix = "", labelPrefix = "", section = "", pick, useLabels }) {
+function flatColumns(fields, { prefix = "", labelPrefix = "", section = "", pick, useLabels, fileBaseUrl = "" }) {
   const columns = [];
   for (const field of fields) {
     const key = `${prefix}${field.key}`;
     const label = `${labelPrefix}${field.label}${field.unit ? ` (${field.unit})` : ""}`;
     const read = (item) => pick(item)?.[field.key];
+
+    if (field.type === "image") {
+      const photos = (item) => (Array.isArray(read(item)) ? read(item) : []);
+      columns.push({
+        key,
+        label: `${label} – photo links`,
+        section,
+        get: (item) => photos(item).map((p) => `${fileBaseUrl}${p.path}`).join(" ") || null,
+      });
+      columns.push({ key: `${key}_count`, label: `${label} – number of photos`, section, get: (item) => photos(item).length });
+      continue;
+    }
 
     if (field.type === "gps") {
       for (const [part, name] of [
@@ -101,7 +114,7 @@ function flatColumns(fields, { prefix = "", labelPrefix = "", section = "", pick
 }
 
 /** Builds the export layout: wide main columns, long sheets per table, and the codebook. */
-function buildLayout(form, { useLabels = false } = {}) {
+function buildLayout(form, { useLabels = false, fileBaseUrl = "" } = {}) {
   const schema = form.schema || { sections: [] };
   const meta = [
     { key: "submission_id", label: "Submission ID", section: "Metadata", get: (s) => s.id },
@@ -119,7 +132,7 @@ function buildLayout(form, { useLabels = false } = {}) {
     const condition = conditionText(field);
 
     if (field.type !== "table") {
-      main.push(...flatColumns([field], { section: sectionTitle, pick: (s) => s.data, useLabels }));
+      main.push(...flatColumns([field], { section: sectionTitle, pick: (s) => s.data, useLabels, fileBaseUrl }));
       codebook.push({ field, section: sectionTitle, variable: field.key, condition });
       continue;
     }
@@ -200,8 +213,8 @@ function csvEscape(value) {
 }
 
 /** Main wide CSV, or the long CSV for one table when `tableKey` is given. Includes a UTF-8 BOM for Excel. */
-function toCsv(form, submissions, { useLabels, tableKey } = {}) {
-  const layout = buildLayout(form, { useLabels });
+function toCsv(form, submissions, { useLabels, tableKey, fileBaseUrl } = {}) {
+  const layout = buildLayout(form, { useLabels, fileBaseUrl });
   let columns;
   let rows;
   if (tableKey) {
@@ -250,14 +263,14 @@ function toJson(form, submissions) {
 }
 
 /** Points from the first GPS question (or `gpsKey`), with the flat answers as properties. */
-function toGeoJson(form, submissions, { useLabels, gpsKey } = {}) {
+function toGeoJson(form, submissions, { useLabels, gpsKey, fileBaseUrl } = {}) {
   const gpsField = listFields(form.schema).find(({ field }) => field.type === "gps" && (!gpsKey || field.key === gpsKey));
   if (!gpsField) {
     const error = new Error("This form has no GPS question to map");
     error.status = 400;
     throw error;
   }
-  const { main } = buildLayout(form, { useLabels });
+  const { main } = buildLayout(form, { useLabels, fileBaseUrl });
   const key = gpsField.field.key;
   return {
     type: "FeatureCollection",
@@ -321,8 +334,8 @@ function addDataSheet(workbook, name, columns, rows) {
   return sheet;
 }
 
-async function toXlsx(form, submissions, { useLabels } = {}) {
-  const layout = buildLayout(form, { useLabels });
+async function toXlsx(form, submissions, { useLabels, fileBaseUrl } = {}) {
+  const layout = buildLayout(form, { useLabels, fileBaseUrl });
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Greevyne Collect";
   workbook.created = new Date();

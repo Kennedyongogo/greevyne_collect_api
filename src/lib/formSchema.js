@@ -15,6 +15,7 @@
  *   hint?: string, unit?: string,
  *   options?: [{ value, label }],  // select_one / select_multiple
  *   min?: number, max?: number,    // integer / decimal
+ *   max_photos?: 1..10,            // image (default 1); answer is [{ path, size?, captured_at? }]
  *   relevant?: { match: "all" | "any", rules: [{ field, op, value }] },
  *   table?: {                      // type === "table"
  *     rows: { mode: "fixed", label: "Year", items: [{ value, label }] } | { mode: "repeat", label: "Row", min?, max? },
@@ -24,6 +25,8 @@
  *
  * Submission data: { [key]: value }. Table values are arrays of row objects; fixed-row tables carry `_row`.
  */
+
+const { isStoredPhoto } = require("../services/photoStore");
 
 const FIELD_TYPES = [
   "text",
@@ -36,9 +39,11 @@ const FIELD_TYPES = [
   "select_multiple",
   "yes_no",
   "gps",
+  "image",
   "note",
   "table",
 ];
+const MAX_PHOTOS = 10;
 const COLUMN_TYPES = ["text", "textarea", "integer", "decimal", "date", "month", "select_one", "select_multiple", "yes_no"];
 const RULE_OPS = ["equals", "not_equals", "in", "not_in", "contains", "answered", "not_answered", "gt", "gte", "lt", "lte"];
 const KEY_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
@@ -110,6 +115,12 @@ function checkField(field, where, knownKeys, { allowedTypes = FIELD_TYPES } = {}
   if (["select_one", "select_multiple"].includes(field.type)) checkOptions(field, where);
   if (field.type === "gps" && field.geometry != null && field.geometry !== "point") {
     throw new SchemaError(`${where}: only point geometry is supported`);
+  }
+  if (field.type === "image" && field.max_photos != null) {
+    const max = Number(field.max_photos);
+    if (!Number.isInteger(max) || max < 1 || max > MAX_PHOTOS) {
+      throw new SchemaError(`${where}: number of photos must be between 1 and ${MAX_PHOTOS}`);
+    }
   }
   if (field.min != null && field.max != null && Number(field.min) > Number(field.max)) {
     throw new SchemaError(`${where}: minimum is greater than maximum`);
@@ -279,6 +290,22 @@ function coerceValue(field, raw) {
       }
       return { value };
     }
+    case "image": {
+      const list = Array.isArray(raw) ? raw : [raw];
+      const max = Number(field.max_photos) || 1;
+      if (list.length > max) return { error: `allows at most ${max} photo${max === 1 ? "" : "s"}` };
+      const value = [];
+      for (const item of list) {
+        if (!isStoredPhoto(item?.path)) return { error: "has a photo that was not uploaded" };
+        const photo = { path: item.path };
+        if (Number.isFinite(Number(item.size)) && item.size !== "") photo.size = Number(item.size);
+        if (item.captured_at && !Number.isNaN(new Date(item.captured_at).getTime())) {
+          photo.captured_at = new Date(item.captured_at).toISOString();
+        }
+        value.push(photo);
+      }
+      return { value };
+    }
     default:
       return { value: raw };
   }
@@ -394,6 +421,7 @@ function listFields(schema) {
 
 module.exports = {
   FIELD_TYPES,
+  MAX_PHOTOS,
   COLUMN_TYPES,
   RULE_OPS,
   SchemaError,

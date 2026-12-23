@@ -7,6 +7,8 @@ const authRoutes = require("./routes/authRoutes");
 const usersRoutes = require("./routes/usersRoutes");
 const formsRoutes = require("./routes/formsRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
+const uploadsRoutes = require("./routes/uploadsRoutes");
+const { UPLOAD_ROOT } = require("./services/photoStore");
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
@@ -22,6 +24,9 @@ app.use("/api/auth", authRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/forms", formsRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/uploads", uploadsRoutes);
+// File names are random UUIDs, so photos are served by URL without a token (lets <img> tags load them).
+app.use("/api/files", express.static(UPLOAD_ROOT, { index: false, dotfiles: "deny", immutable: true, maxAge: "30d" }));
 
 const appInitialized = (async () => {
   setupAssociations();

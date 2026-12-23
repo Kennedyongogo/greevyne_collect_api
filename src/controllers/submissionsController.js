@@ -192,11 +192,13 @@ exports.exportSubmissions = async (req, res, next) => {
     });
     const plain = submissions.map((s) => s.get({ plain: true }));
     const useLabels = ["1", "true", "yes"].includes(String(req.query.labels || "").toLowerCase());
+    const publicBase = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}/api`).replace(/\/+$/, "");
+    const fileBaseUrl = `${publicBase}/files/`;
     const slug = fileSlug(form);
 
     if (format === "csv") {
       const tableKey = req.query.table ? String(req.query.table) : undefined;
-      const csv = toCsv(form, plain, { useLabels, tableKey });
+      const csv = toCsv(form, plain, { useLabels, tableKey, fileBaseUrl });
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="${slug}${tableKey ? `_${tableKey}` : ""}.csv"`);
       return res.send(csv);
@@ -206,13 +208,13 @@ exports.exportSubmissions = async (req, res, next) => {
       return res.json(toJson(form, plain));
     }
     if (format === "geojson") {
-      const geo = toGeoJson(form, plain, { useLabels, gpsKey: req.query.gps });
+      const geo = toGeoJson(form, plain, { useLabels, gpsKey: req.query.gps, fileBaseUrl });
       res.setHeader("Content-Type", "application/geo+json");
       res.setHeader("Content-Disposition", `attachment; filename="${slug}.geojson"`);
       return res.send(JSON.stringify(geo));
     }
 
-    const buffer = await toXlsx(form, plain, { useLabels });
+    const buffer = await toXlsx(form, plain, { useLabels, fileBaseUrl });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${slug}.xlsx"`);
     return res.send(Buffer.from(buffer));
