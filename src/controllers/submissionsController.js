@@ -3,9 +3,10 @@ const { Form, Submission, User } = require("../models");
 const { cleanSubmissionData } = require("../lib/formSchema");
 const { canEnumeratorUse } = require("./formsController");
 const { toCsv, toJson, toGeoJson, toXlsx } = require("../services/exporters");
+const { toAnalysisZip } = require("../services/analysisExport");
 
 const SUBMITTER = { model: User, as: "submitter", attributes: ["id", "name", "email"] };
-const EXPORT_FORMATS = ["csv", "xlsx", "json", "geojson"];
+const EXPORT_FORMATS = ["csv", "xlsx", "json", "geojson", "analysis"];
 
 function notFound(res, what = "Submission") {
   return res.status(404).json({ success: false, message: `${what} not found` });
@@ -170,7 +171,8 @@ exports.mySubmissions = async (req, res, next) => {
 };
 
 /**
- * GET /api/forms/:id/export?format=csv|xlsx|json|geojson
+ * GET /api/forms/:id/export?format=csv|xlsx|json|geojson|analysis
+ *   analysis → zip of tidy CSVs, codebook and README for R and Python
  *   labels=1  → write choice labels instead of codes
  *   table=key → (csv only) export one table in long format
  *   from / to → filter by submission date
@@ -206,6 +208,16 @@ exports.exportSubmissions = async (req, res, next) => {
     if (format === "json") {
       res.setHeader("Content-Disposition", `attachment; filename="${slug}.json"`);
       return res.json(toJson(form, plain));
+    }
+    if (format === "analysis") {
+      const zip = await toAnalysisZip(form, plain, {
+        fileBaseUrl,
+        from: req.query.from ? String(req.query.from) : "",
+        to: req.query.to ? String(req.query.to) : "",
+      });
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", `attachment; filename="${slug}_analysis.zip"`);
+      return res.send(zip);
     }
     if (format === "geojson") {
       const geo = toGeoJson(form, plain, { useLabels, gpsKey: req.query.gps, fileBaseUrl });
